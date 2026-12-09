@@ -76,15 +76,21 @@ def draw_hardware_unit(
     if not base_color.isValid():
         base_color = QColor("#263238")
 
-    ear_w = max(5.0, rect.width() * (EAR_WIDTH / UNIT_WIDTH)) if compact_icon else EAR_WIDTH
+    # 1.5U chassis (e.g. Dahua 1.5U NVR) occupies 2U of rack space with 0.5U clearance above
+    chassis_rect = rect
+    if item.visual_type == "dahua_nvr_1_5u" and not compact_icon and item.u_height >= 2:
+        gap_h = rect.height() * 0.25
+        chassis_rect = QRectF(rect.left(), rect.top() + gap_h, rect.width(), rect.height() - gap_h)
+
+    ear_w = max(5.0, chassis_rect.width() * (EAR_WIDTH / UNIT_WIDTH)) if compact_icon else EAR_WIDTH
     body_rect = QRectF(
-        rect.left() + ear_w,
-        rect.top() + 1.0,
-        rect.width() - 2 * ear_w,
-        rect.height() - 2.0,
+        chassis_rect.left() + ear_w,
+        chassis_rect.top() + 1.0,
+        chassis_rect.width() - 2 * ear_w,
+        chassis_rect.height() - 2.0,
     )
-    left_ear = QRectF(rect.left() + 0.5, rect.top() + 1.5, ear_w - 0.5, rect.height() - 3.0)
-    right_ear = QRectF(rect.right() - ear_w, rect.top() + 1.5, ear_w - 0.5, rect.height() - 3.0)
+    left_ear = QRectF(chassis_rect.left() + 0.5, chassis_rect.top() + 1.5, ear_w - 0.5, chassis_rect.height() - 3.0)
+    right_ear = QRectF(chassis_rect.right() - ear_w, chassis_rect.top() + 1.5, ear_w - 0.5, chassis_rect.height() - 3.0)
 
     # 1. Mounting ears (brushed steel/dark anodized)
     ear_grad = QLinearGradient(left_ear.topLeft(), left_ear.bottomLeft())
@@ -152,6 +158,8 @@ def draw_hardware_unit(
         _draw_fortinet_unit(painter, inner, is_600f=(vtype == "fortinet_600f"), compact=compact_icon)
     elif vtype == "netgate_8300":
         _draw_netgate_8300(painter, inner, compact=compact_icon)
+    elif vtype == "grandstream_ucm6300":
+        _draw_grandstream_ucm6300(painter, inner, compact=compact_icon)
     elif vtype == "router":
         _draw_router(painter, inner, compact=compact_icon)
     elif vtype == "firewall":
@@ -170,6 +178,8 @@ def draw_hardware_unit(
         _draw_hpe_server(painter, inner, is_dl380=(vtype == "hpe_dl380"), compact=compact_icon)
     elif vtype == "synology_16bay":
         _draw_synology_16bay(painter, inner, compact=compact_icon)
+    elif vtype in ("dahua_nvr_2u", "dahua_nvr_1_5u"):
+        _draw_dahua_nvr(painter, inner, is_2u=(vtype == "dahua_nvr_2u"), compact=compact_icon)
     elif vtype == "storage_4u":
         _draw_storage_array(painter, inner, u_height=item.u_height, compact=compact_icon)
     elif vtype == "pdu":
@@ -884,6 +894,134 @@ def _draw_netgate_8300(painter: QPainter, inner: QRectF, compact: bool) -> None:
         painter.drawRoundedRect(QRectF(vx + 5 + c * 7.6, inner.top() + 6, 4.2, inner.height() - 12), 1.5, 1.5)
 
 
+def _draw_grandstream_ucm6300(painter: QPainter, inner: QRectF, compact: bool) -> None:
+    """Render a Grandstream UCM6300 series 1U IP PBX (PABX) faceplate.
+
+    Layout: Grandstream LCD screen + nav buttons, status LEDs, USB/SD slot,
+    8x FXS (green) + 8x FXO (red/amber) RJ11 ports, 3x GbE RJ45 (WAN/LAN/HA).
+    """
+    if compact:
+        # Left LCD screen
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#0284c7"))
+        painter.drawRect(QRectF(inner.left() + 2, inner.top() + 2, 10, inner.height() - 4))
+        # FXS (green) + FXO (amber/red) port blocks
+        painter.setBrush(QColor("#16a34a"))
+        painter.drawRect(QRectF(inner.left() + 15, inner.top() + 2, (inner.width() - 32) * 0.48, inner.height() - 4))
+        painter.setBrush(QColor("#dc2626"))
+        painter.drawRect(
+            QRectF(inner.left() + 17 + (inner.width() - 32) * 0.48, inner.top() + 2, (inner.width() - 32) * 0.48, inner.height() - 4)
+        )
+        # 3x GbE ports on right
+        painter.setBrush(QColor("#475569"))
+        painter.drawRect(QRectF(inner.right() - 11, inner.top() + 2, 9, inner.height() - 4))
+        return
+
+    # --- Left: UCM6300 badge + 2.4" color LCD + nav buttons ---
+    badge_font = QFont("Menlo", 5)
+    badge_font.setBold(True)
+    painter.setFont(badge_font)
+    painter.setPen(QColor("#94a3b8"))
+    painter.drawText(QRectF(inner.left() + 1, inner.top() + 1, 34, 9), Qt.AlignmentFlag.AlignLeft, "UCM6300")
+    painter.setFont(QFont("Menlo", 5))
+    painter.setPen(QColor("#38bdf8"))
+    painter.drawText(QRectF(inner.left() + 1, inner.top() + 10, 34, 9), Qt.AlignmentFlag.AlignLeft, "IP PBX")
+
+    # Power / WAN / LAN status LEDs under badge
+    _draw_led(painter, inner.left() + 5, inner.bottom() - 5, 1.7, QColor("#22c55e"))
+    _draw_led(painter, inner.left() + 13, inner.bottom() - 5, 1.6, QColor("#38bdf8"))
+    _draw_led(painter, inner.left() + 21, inner.bottom() - 5, 1.6, QColor("#22c55e"))
+
+    # Color LCD display
+    lcd = QRectF(inner.left() + 38.0, inner.center().y() - 12.0, 38.0, 24.0)
+    painter.setPen(QPen(QColor("#475569"), 0.9))
+    painter.setBrush(QColor("#05080d"))
+    painter.drawRoundedRect(lcd, 2.0, 2.0)
+    scr = lcd.adjusted(2.5, 2.5, -2.5, -2.5)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#0b2540"))
+    painter.drawRect(scr)
+    # Simulated status UI lines on LCD
+    painter.setBrush(QColor("#38bdf8"))
+    painter.drawRect(QRectF(scr.left() + 2, scr.top() + 2.5, scr.width() - 4, 2.2))
+    painter.setBrush(QColor("#22c55e"))
+    painter.drawRect(QRectF(scr.left() + 2, scr.top() + 7.5, scr.width() * 0.55, 1.8))
+    painter.setBrush(QColor("#94a3b8"))
+    painter.drawRect(QRectF(scr.left() + 2, scr.top() + 12.0, scr.width() * 0.72, 1.5))
+
+    # Navigation & OK buttons right of LCD
+    btn_x = lcd.right() + 5.0
+    painter.setPen(QPen(QColor("#475569"), 0.7))
+    painter.setBrush(QColor("#1e293b"))
+    painter.drawEllipse(QPointF(btn_x + 3.0, inner.center().y() - 6.0), 2.8, 2.8)
+    painter.drawEllipse(QPointF(btn_x + 3.0, inner.center().y() + 6.0), 2.8, 2.8)
+
+    # USB 3.0 (blue) + SD card slot
+    io_x = btn_x + 14.0
+    painter.setPen(QPen(QColor("#0284c7"), 0.8))
+    painter.setBrush(QColor("#090d12"))
+    painter.drawRect(QRectF(io_x, inner.top() + 5.0, 12.0, 6.0))
+    painter.setPen(QPen(QColor("#64748b"), 0.7))
+    painter.drawRect(QRectF(io_x, inner.bottom() - 10.5, 14.0, 4.5))
+
+    # --- Center: 8x FXS (green) + 8x FXO (red) RJ11 telephony ports (2 rows x 4 each) ---
+    rj11_w, rj11_h = 11.0, 9.5
+    gap_x, gap_y = 2.6, 4.0
+    top_y = inner.center().y() - rj11_h - gap_y / 2.0 + 1.0
+    fxs_x = io_x + 24.0
+    fxo_x = fxs_x + 4 * (rj11_w + gap_x) + 12.0
+
+    def _draw_rj11_bank(start_x: float, accent: QColor) -> None:
+        bank_w = 4 * rj11_w + 3 * gap_x
+        # Thin color-coded top header bar (green = FXS, red = FXO)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(accent)
+        painter.drawRect(QRectF(start_x, inner.top() + 0.5, bank_w, 1.8))
+        for row in range(2):
+            y = top_y + row * (rj11_h + gap_y)
+            for col in range(4):
+                x = start_x + col * (rj11_w + gap_x)
+                r = QRectF(x, y, rj11_w, rj11_h)
+                painter.setPen(QPen(QColor("#475569"), 0.6))
+                painter.setBrush(QColor("#0a0e13"))
+                painter.drawRect(r)
+                # Smaller RJ11 notch + gold contacts
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QColor("#1e293b"))
+                painter.drawRect(QRectF(r.center().x() - 2.2, r.top() + 0.6, 4.4, 2.2))
+                painter.setPen(QPen(QColor("#ca8a04"), 0.5))
+                painter.drawLine(QPointF(r.left() + 2.4, r.bottom() - 1.5), QPointF(r.right() - 2.4, r.bottom() - 1.5))
+                # Tiny port status LED
+                if (col + row) % 3 != 2:
+                    painter.setPen(Qt.PenStyle.NoPen)
+                    painter.setBrush(accent)
+                    painter.drawRect(QRectF(r.left() + 1.0, r.top() - 2.0, 2.2, 1.4))
+
+    _draw_rj11_bank(fxs_x, QColor("#22c55e"))
+    _draw_rj11_bank(fxo_x, QColor("#ef4444"))
+
+    # --- Right: 3x Gigabit RJ45 ports (WAN, LAN, HA/PoE) ---
+    eth_x = fxo_x + 4 * (rj11_w + gap_x) + 16.0
+    eth_w, eth_h = 13.5, 11.0
+    eth_y = inner.center().y() - eth_h / 2.0 + 1.0
+    for i in range(3):
+        er = QRectF(eth_x + i * (eth_w + 3.5), eth_y, eth_w, eth_h)
+        if i == 0:
+            # WAN outline
+            painter.setPen(QPen(QColor("#38bdf8"), 0.8))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(er.adjusted(-1.0, -1.0, 1.0, 1.0))
+        _draw_rj45_port(painter, er, active=(i < 2), poe=(i == 1))
+
+    # Far-right intake vent slots
+    vx = inner.right() - 26.0
+    if vx > eth_x + 3 * (eth_w + 3.5) + 4.0:
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#0a0d12"))
+        for i in range(4):
+            painter.drawRect(QRectF(vx + i * 6.2, inner.top() + 4.0, 3.2, inner.height() - 8.0))
+
+
 def _draw_router(painter: QPainter, inner: QRectF, compact: bool) -> None:
     # Teal accent line
     painter.setPen(Qt.PenStyle.NoPen)
@@ -1588,6 +1726,124 @@ def _draw_synology_16bay(painter: QPainter, inner: QRectF, compact: bool) -> Non
 
             # Drive health LED (top-right of tray)
             _draw_led(painter, tray.right() - 5.0, by + 5.5, 1.5, QColor("#22c55e"))
+
+
+def _draw_dahua_nvr(painter: QPainter, inner: QRectF, is_2u: bool, compact: bool) -> None:
+    """Render a Dahua 2U (8-HDD) or 1.5U (4-HDD) Network Video Recorder faceplate."""
+    dahua_red = QColor("#dc2626")
+
+    if compact:
+        # Matte-black NVR body with Dahua red accent bar & status LEDs
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#0c1016"))
+        painter.drawRect(QRectF(inner.left() + 1, inner.top() + 1.5, inner.width() - 2, inner.height() - 3))
+        painter.setBrush(dahua_red)
+        painter.drawRect(QRectF(inner.left() + 1, inner.top() + 1.5, inner.width() - 2, 1.8))
+        _draw_led(painter, inner.left() + 5, inner.center().y() + 1, 1.3, QColor("#38bdf8"))
+        _draw_led(painter, inner.left() + 10, inner.center().y() + 1, 1.3, QColor("#22c55e"))
+        if is_2u:
+            # Navigation dial hint on right
+            painter.setPen(QPen(QColor("#64748b"), 0.7))
+            painter.setBrush(QColor("#1e293b"))
+            painter.drawEllipse(QPointF(inner.right() - 8, inner.center().y() + 1), 3.2, 3.2)
+        return
+
+    # Glossy recessed black faceplate panel
+    panel = inner.adjusted(1.0, 1.0, -1.0, -1.0)
+    panel_grad = QLinearGradient(panel.topLeft(), panel.bottomLeft())
+    panel_grad.setColorAt(0.0, QColor("#181d25"))
+    panel_grad.setColorAt(0.45, QColor("#11151c"))
+    panel_grad.setColorAt(1.0, QColor("#0a0d12"))
+    painter.setPen(QPen(QColor("#2c3442"), 0.9))
+    painter.setBrush(panel_grad)
+    painter.drawRoundedRect(panel, 2.5, 2.5)
+
+    # Signature Dahua red top accent line
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(dahua_red)
+    painter.drawRect(QRectF(panel.left() + 3.0, panel.top() + 2.0, panel.width() - 6.0, 2.2))
+
+    # Left: DAHUA brand + NVR model text + status LEDs (PWR, NET, HDD, ALM)
+    brand_font = QFont("Menlo", 6)
+    brand_font.setBold(True)
+    painter.setFont(brand_font)
+    painter.setPen(QColor("#e2e8f0"))
+    painter.drawText(QRectF(panel.left() + 10, panel.top() + 7, 52, 11), Qt.AlignmentFlag.AlignLeft, "DAHUA")
+    painter.setFont(QFont("Menlo", 5))
+    painter.setPen(dahua_red)
+    painter.drawText(
+        QRectF(panel.left() + 10, panel.top() + 18, 68, 10),
+        Qt.AlignmentFlag.AlignLeft,
+        "2U NVR" if is_2u else "1.5U NVR",
+    )
+
+    # Status LEDs row
+    led_y = panel.bottom() - 10.0
+    led_colors = [QColor("#38bdf8"), QColor("#22c55e"), QColor("#22c55e"), QColor("#64748b")]
+    for idx, col in enumerate(led_colors):
+        _draw_led(painter, panel.left() + 14.0 + idx * 11.0, led_y, 1.7, col)
+
+    # Front USB port + IR receiver window
+    usb_x = panel.left() + 68.0
+    painter.setPen(QPen(QColor("#475569"), 0.8))
+    painter.setBrush(QColor("#05070a"))
+    painter.drawRect(QRectF(usb_x, panel.bottom() - 14.0, 14.0, 6.5))
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#0284c7"))
+    painter.drawRect(QRectF(usb_x + 2.0, panel.bottom() - 12.2, 10.0, 1.8))
+
+    # Horizontal brushed trim & ventilation grille across center
+    trim_left = panel.left() + 94.0
+    trim_right = panel.right() - (92.0 if is_2u else 52.0)
+    mid_y = panel.center().y() + 1.0
+
+    # Sleek center brushed silver/gunmetal bar
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor("#2b3340"))
+    painter.drawRect(QRectF(trim_left, mid_y - 2.0, trim_right - trim_left, 3.5))
+
+    # Subtle HDD bay / airflow grille lines above & below the trim
+    painter.setPen(QPen(QColor("#1e2530"), 1.0))
+    for offset in (-12.0, -7.5, 6.5, 11.0):
+        gy = mid_y + offset
+        if panel.top() + 6.0 < gy < panel.bottom() - 4.0:
+            painter.drawLine(QPointF(trim_left + 4, gy), QPointF(trim_right - 4, gy))
+
+    if is_2u:
+        # 2U NVR: classic circular navigation + OK dial & power/function buttons on the right
+        dial_c = QPointF(panel.right() - 46.0, panel.center().y() + 1.0)
+        painter.setPen(QPen(QColor("#475569"), 1.1))
+        painter.setBrush(QColor("#151b24"))
+        painter.drawEllipse(dial_c, 15.0, 15.0)
+        painter.setPen(QPen(QColor("#38bdf8"), 0.9))
+        painter.setBrush(QColor("#0c1420"))
+        painter.drawEllipse(dial_c, 6.2, 6.2)
+        # Small directional ticks on dial ring
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#94a3b8"))
+        for dx, dy in ((0, -10.5), (0, 10.5), (-10.5, 0), (10.5, 0)):
+            painter.drawEllipse(QPointF(dial_c.x() + dx, dial_c.y() + dy), 1.3, 1.3)
+
+        # Function buttons flanking the dial (ESC / FN / REC / Power)
+        painter.setPen(QPen(QColor("#475569"), 0.8))
+        painter.setBrush(QColor("#1a222e"))
+        for by in (dial_c.y() - 9.0, dial_c.y() + 3.0):
+            painter.drawRoundedRect(QRectF(panel.right() - 78.0, by, 12.0, 6.0), 1.5, 1.5)
+        # Power button far right
+        p_c = QPointF(panel.right() - 16.0, dial_c.y())
+        painter.setPen(QPen(QColor("#38bdf8"), 1.2))
+        painter.setBrush(QColor("#111827"))
+        painter.drawEllipse(p_c, 5.0, 5.0)
+    else:
+        # 1.5U NVR: clean right-side power button + intake vent slots
+        p_c = QPointF(panel.right() - 18.0, panel.center().y() + 1.0)
+        painter.setPen(QPen(QColor("#38bdf8"), 1.2))
+        painter.setBrush(QColor("#111827"))
+        painter.drawEllipse(p_c, 5.0, 5.0)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QColor("#070a0e"))
+        for i in range(3):
+            painter.drawRect(QRectF(panel.right() - 44.0 + i * 5.5, panel.top() + 8.0, 2.8, panel.height() - 14.0))
 
 
 def _draw_storage_array(painter: QPainter, inner: QRectF, u_height: int, compact: bool) -> None:
